@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.data.DBDDataFormatter;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDFormatSettings;
+import org.jkiss.dbeaver.model.data.DBDRawSQLValue;
 import org.jkiss.dbeaver.model.data.DBDValueHandlerConfigurable;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCSession;
@@ -90,7 +91,8 @@ public abstract class DateTimeCustomValueHandler extends DateTimeValueHandler im
     @Override
     public String getValueDisplayString(@NotNull DBSTypedObject column, Object value, @NotNull DBDDisplayFormat format)
     {
-        if (value == null || value instanceof String || value instanceof Number) {
+        // dbeaver-mm K162: a raw SQL value displays like a string (the cell shows now())
+        if (value == null || value instanceof String || value instanceof Number || DBDRawSQLValue.isRaw(value)) {
             return super.getValueDisplayString(column, value, format);
         }
         try {

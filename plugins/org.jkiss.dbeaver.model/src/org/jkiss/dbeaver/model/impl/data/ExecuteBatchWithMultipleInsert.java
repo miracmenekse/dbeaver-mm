@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
+import org.jkiss.dbeaver.model.data.DBDRawSQLValue;
 import org.jkiss.dbeaver.model.data.DBDValueHandler;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.*;
@@ -62,7 +63,11 @@ public class ExecuteBatchWithMultipleInsert extends ExecuteInsertBatchImpl {
             if (DBUtils.isPseudoAttribute(attributes[attributeCount])) {
                 continue;
             }
-            handlers[attributeCount].bindValueObject(statement.getSession(), statement, attributes[attributeCount], paramIndex++, attribute);
+            if (DBDRawSQLValue.isRaw(attribute)) {
+                // dbeaver-mm K162: a raw SQL value is not bound and takes no parameter
+            } else {
+                handlers[attributeCount].bindValueObject(statement.getSession(), statement, attributes[attributeCount], paramIndex++, attribute);
+            }
             attributeCount++;
             if (attributeCount == handlersLength) {
                 attributeCount = 0;

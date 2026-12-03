@@ -796,6 +796,10 @@ public final class SQLUtils {
         if (DBUtils.isNullValue(value)) {
             return SQLConstants.NULL_VALUE;
         }
+        if (DBDRawSQLValue.isRaw(value)) {
+            // dbeaver-mm K162: a raw SQL value is written as is, without quotes or a type cast
+            return ((DBDRawSQLValue) value).getSql();
+        }
 
         return dataSource.getSQLDialect().getTypeCastClause(
             attribute,

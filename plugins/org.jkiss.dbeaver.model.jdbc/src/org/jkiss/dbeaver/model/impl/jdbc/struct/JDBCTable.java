@@ -426,7 +426,10 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
                     }
                     query.append(DBStructUtils.getAttributeName(attribute, DBPAttributeReferencePurpose.UPDATE_TARGET)).append("="); //$NON-NLS-1$
                     DBDValueHandler valueHandler = handlers[i];
-                    if (valueHandler instanceof DBDValueBinder) {
+                    if (DBDRawSQLValue.isRaw(attributeValues[i])) {
+                        // dbeaver-mm K162: a raw SQL value is written unquoted
+                        query.append(((DBDRawSQLValue) attributeValues[i]).getSql());
+                    } else if (valueHandler instanceof DBDValueBinder) {
                         query.append(((DBDValueBinder) valueHandler).makeQueryBind(attribute, attributeValues[i]));
                     } else {
                         query.append("?"); //$NON-NLS-1$
@@ -455,6 +458,10 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
                 int paramIndex = 0;
                 for (int k = 0; k < handlers.length; k++) {
                     DBSAttributeBase attribute = attributes[k];
+                    if (DBDRawSQLValue.isRaw(attributeValues[k])) {
+                        // dbeaver-mm K162: a raw SQL value is not bound and takes no parameter
+                        continue;
+                    }
                     if (k >= updateAttributes.length && DBUtils.isNullValue(attributeValues[k])) {
                         // Skip NULL criteria binding
                         continue;

@@ -96,6 +96,10 @@ public class ExecuteInsertBatchImpl extends ExecuteBatchImpl {
         int paramIndex = 0;
         for (int k = 0; k < handlers.length; k++) {
             DBSAttributeBase attribute = attributes[k];
+            if (DBDRawSQLValue.isRaw(attributeValues[k])) {
+                // dbeaver-mm K162: a raw SQL value is not bound and takes no parameter
+                continue;
+            }
             if (DBUtils.isPseudoAttribute(attribute) || (!allNulls && DBUtils.isNullValue(attributeValues[k]))) {
                 continue;
             }
@@ -179,7 +183,10 @@ public class ExecuteInsertBatchImpl extends ExecuteBatchImpl {
                 DBSAttributeBase attribute = attributes[j];
                 DBDValueHandler valueHandler = handlers[j];
                 int k = i * attributes.length + j;
-                if (valueHandler instanceof DBDValueBinder) {
+                if (DBDRawSQLValue.isRaw(attributeValues[k])) {
+                    // dbeaver-mm K162: a raw SQL value is written unquoted
+                    rowValuesPart.add(((DBDRawSQLValue) attributeValues[k]).getSql());
+                } else if (valueHandler instanceof DBDValueBinder) {
                     rowValuesPart.add(((DBDValueBinder) valueHandler).makeQueryBind(attribute, attributeValues[k]));
                 } else if (skipBindValues) {
                     rowValuesPart.add(SQLUtils.convertValueToSQL(session.getDataSource(), attribute, valueHandler, attributeValues[k], DBDDisplayFormat.NATIVE, false));

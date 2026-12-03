@@ -140,7 +140,8 @@ public abstract class ExecuteBatchImpl implements DBSDataManipulator.ExecuteBatc
                 boolean reuse = !skipBindValues && reuseStatement;
                 if (reuse) {
                     for (int i = 0; i < rowValues.length; i++) {
-                        nulls[i] = DBUtils.isNullValue(rowValues[i]);
+                        // dbeaver-mm K162: a row with a raw SQL value does not share the statement of a row without one
+                        nulls[i] = DBUtils.isNullValue(rowValues[i]) || DBDRawSQLValue.isRaw(rowValues[i]);
                     }
                     if (!Arrays.equals(prevNulls, nulls) && statementsInBatch > 0) {
                         reuse = false;
@@ -227,7 +228,9 @@ public abstract class ExecuteBatchImpl implements DBSDataManipulator.ExecuteBatc
     protected int getNextUsedParamIndex(Object[] attributeValues, int paramIndex) {
         paramIndex++;
         // we need to skip all nullable values because they are already set in the statement
-        while (paramIndex < attributeValues.length && attributeValues[paramIndex] instanceof DBDNull) {
+        // dbeaver-mm K162: raw SQL values are skipped too, so script parameters line up
+        while (paramIndex < attributeValues.length &&
+            (attributeValues[paramIndex] instanceof DBDNull || DBDRawSQLValue.isRaw(attributeValues[paramIndex]))) {
             paramIndex++;
         }
         return paramIndex;
