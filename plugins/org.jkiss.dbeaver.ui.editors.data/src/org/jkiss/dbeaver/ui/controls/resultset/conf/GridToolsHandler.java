@@ -36,8 +36,6 @@ import org.jkiss.dbeaver.ui.controls.resultset.audit.AuditSettings;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.ResultSetHandlerMain;
 import org.jkiss.dbeaver.ui.controls.resultset.ids.FetchIdsAction;
 
-import java.sql.Timestamp;
-
 /**
  * dbeaver-mm K37: the buttons next to the table editor's Properties / Data / Diagram tabs, the same
  * actions as the grid's Edit menu items "Fetch IDs for new rows" and "Add changes to conf package".
@@ -88,8 +86,8 @@ public class GridToolsHandler extends AbstractHandler {
     }
 
     /**
-     * dbeaver-mm K152: writes now() or the configured cuser into the selected cell(s), reusing the
-     * audit values of K151 (a real timestamp for NOW, because string cells are quoted in SQL).
+     * dbeaver-mm K152: writes now() or the configured cuser into the selected cell(s).
+     * dbeaver-mm K163: uses cellValue, i.e. raw SQL now() for NOW so it goes unquoted into SQL.
      */
     private static void setAuditValue(ExecutionEvent event, ResultSetViewer viewer, String title, boolean now) {
         String cuser = AuditSettings.cuser();
@@ -103,7 +101,7 @@ public class GridToolsHandler extends AbstractHandler {
             UIUtils.showMessageBox(HandlerUtil.getActiveShell(event), title, "Select a cell.", SWT.ICON_INFORMATION);
             return;
         }
-        Object value = now ? new Timestamp(System.currentTimeMillis()) : AuditFields.valueOf(AuditFields.Kind.USER, cuser);
+        Object value = AuditFields.cellValue(now ? AuditFields.Kind.NOW : AuditFields.Kind.USER, cuser);
         try {
             for (Object element : selection) {
                 DBDAttributeBinding attribute = selection.getElementAttribute(element);

@@ -127,8 +127,6 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
-// dbeaver-mm K151: real timestamp value for audit cdate/sdate columns
-import java.sql.Timestamp;
 import java.text.DecimalFormat;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -5068,11 +5066,11 @@ public class ResultSetViewer extends Viewer
                                 }
                                 if (auditKind == AuditFields.Kind.USER) {
                                     if (!cuser.isEmpty()) {
-                                        cells[index] = AuditFields.valueOf(auditKind, cuser);
+                                        cells[index] = AuditFields.cellValue(auditKind, cuser);
                                     }
                                 } else {
-                                    // SQL string values are quoted, so a real timestamp replaces the now() string
-                                    cells[index] = new Timestamp(System.currentTimeMillis());
+                                    // dbeaver-mm K163: raw SQL now(), written unquoted
+                                    cells[index] = AuditFields.cellValue(auditKind, cuser);
                                 }
                             }
                         }

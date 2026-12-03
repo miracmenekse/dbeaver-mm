@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.controls.resultset.audit;
 
+import org.jkiss.dbeaver.model.data.DBDRawSQLValue;
+
 /**
  * dbeaver-mm K150: audit columns of a row. cdate/sdate hold the change time (now()),
  * cuser holds the user name; the comparison is case-insensitive.
@@ -49,8 +51,7 @@ public final class AuditFields {
     /**
      * dbeaver-mm K150: the value to write into an audit column. NOW is always now(),
      * USER carries the configured cuser (empty string when none is set).
-     * dbeaver-mm K151: the result set viewer writes a real {@link java.sql.Timestamp} for NOW
-     * instead of this {@code now()} string, because string cell values are quoted in generated SQL.
+     * dbeaver-mm K163: cells get {@link #cellValue}, so NOW goes into SQL as an unquoted now().
      */
     public static String valueOf(Kind kind, String cuser) {
         if (kind == Kind.NOW) {
@@ -58,6 +59,20 @@ public final class AuditFields {
         }
         if (kind == Kind.USER) {
             return cuser == null ? "" : cuser;
+        }
+        return "";
+    }
+
+    /**
+     * dbeaver-mm K163: the cell value to write into an audit column. NOW is a raw SQL now()
+     * (written unquoted), USER is the configured cuser string (empty string when none is set).
+     */
+    public static Object cellValue(Kind kind, String cuser) {
+        if (kind == Kind.NOW) {
+            return DBDRawSQLValue.of("now()");
+        }
+        if (kind == Kind.USER) {
+            return valueOf(Kind.USER, cuser);
         }
         return "";
     }
