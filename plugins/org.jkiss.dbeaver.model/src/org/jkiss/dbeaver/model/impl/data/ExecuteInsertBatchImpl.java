@@ -65,7 +65,8 @@ public class ExecuteInsertBatchImpl extends ExecuteBatchImpl {
     protected int getNextUsedParamIndex(Object[] attributeValues, int paramIndex) {
         paramIndex++;
         DBSAttributeBase attribute = attributes[paramIndex];
-        while (DBUtils.isPseudoAttribute(attribute) || (!allNulls && DBUtils.isNullValue(attributeValues[paramIndex]))) {
+        // dbeaver-mm K164: raw SQL values are inlined, not a ? parameter
+        while (DBUtils.isPseudoAttribute(attribute) || (!allNulls && DBUtils.isNullValue(attributeValues[paramIndex])) || DBDRawSQLValue.isRaw(attributeValues[paramIndex])) {
             paramIndex++;
         }
         return paramIndex;
