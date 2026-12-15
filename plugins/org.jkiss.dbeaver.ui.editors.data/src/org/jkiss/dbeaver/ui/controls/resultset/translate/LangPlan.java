@@ -158,6 +158,57 @@ public final class LangPlan {
         return new LangPlan(jobs, skipped);
     }
 
+    // dbeaver-mm K166: aday anahtar sütununun en satırlarıyla eşleşme sayısı
+    public static int matches(String[] langs, String[] keys) {
+        if (langs == null || keys == null) {
+            return 0;
+        }
+        int length = Math.min(langs.length, keys.length);
+        int count = 0;
+        boolean started = false;
+        for (int i = 0; i < length; i++) {
+            if (isEnglish(element(langs, i))) {
+                continue;
+            }
+            String key = element(keys, i);
+            if (key == null || key.isEmpty()) {
+                continue;
+            }
+            if (!started) {
+                for (int j = 0; j < length; j++) {
+                    if (isEnglish(element(langs, j)) && key.equals(element(keys, j))) {
+                        started = true;
+                        break;
+                    }
+                }
+            }
+            if (started) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // dbeaver-mm K166: en çok eşleşen aday anahtarı seç; eşitlikte ilk aday, hiç eşleşme yoksa null
+    public static String[] chooseKeys(String[] langs, String[]... candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        String[] best = null;
+        int bestMatches = 0;
+        for (String[] candidate : candidates) {
+            if (candidate == null) {
+                continue;
+            }
+            int score = matches(langs, candidate);
+            if (score > bestMatches) {
+                best = candidate;
+                bestMatches = score;
+            }
+        }
+        return best;
+    }
+
     // dbeaver-mm K157: seçili öğelerin all içindeki dizinleri (kimlik karşılaştırması)
     public static <T> int[] indexesOf(List<T> all, Collection<T> selected) {
         if (all == null || all.isEmpty() || selected == null || selected.isEmpty()) {

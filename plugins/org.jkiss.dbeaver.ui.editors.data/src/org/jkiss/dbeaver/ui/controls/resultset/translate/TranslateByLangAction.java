@@ -314,11 +314,27 @@ public class TranslateByLangAction extends Action {
     }
 
     // dbeaver-mm K159: kimlik sütunlarından anahtar türetilir; kimlik yoksa eski ardışıklık kullanılır
+    // dbeaver-mm K166: kimlik ve lang'ın solundaki sütun adayları arasından en çok eşleşen anahtar seçilir
     @NotNull
     private static LangPlan buildPlan(@NotNull ResultSetViewer viewer) {
         ResultSetModel model = viewer.getModel();
         List<ResultSetRow> rows = model.getAllRows();
-        DBDAttributeBinding langAttr = findAttribute(model, "lang");
+        DBDAttributeBinding[] attributes = model.getAttributes();
+        DBDAttributeBinding langAttr = null;
+        DBDAttributeBinding leftAttr = null;
+        for (int i = 0; i < attributes.length; i++) {
+            DBDAttributeBinding attr = attributes[i];
+            if (attr.getName().equalsIgnoreCase("lang")) {
+                langAttr = attr;
+                if (i > 0) {
+                    DBDAttributeBinding left = attributes[i - 1];
+                    if (!left.getName().equalsIgnoreCase("name") && !left.getName().equalsIgnoreCase("descr")) {
+                        leftAttr = left;
+                    }
+                }
+                break;
+            }
+        }
         DBDAttributeBinding nameAttr = findAttribute(model, COLUMN_NAME);
         DBDAttributeBinding descrAttr = findAttribute(model, COLUMN_DESCR);
         List<DBDAttributeBinding> keyAttrs = new ArrayList<>();
@@ -334,10 +350,8 @@ public class TranslateByLangAction extends Action {
         String[] langs = new String[count];
         String[] names = new String[count];
         String[] descrs = new String[count];
-        String[] keys = null;
-        if (!keyAttrs.isEmpty()) {
-            keys = new String[count];
-        }
+        String[] idKeys = keyAttrs.isEmpty() ? null : new String[count];
+        String[] leftKeys = leftAttr == null ? null : new String[count];
         // dbeaver-mm K157: yalnız kullanıcının seçtiği satırlar çevrilir
         List<ResultSetRow> selectedRows = viewer.getSelectedRows();
         for (int i = 0; i < count; i++) {
@@ -345,7 +359,7 @@ public class TranslateByLangAction extends Action {
             langs[i] = text(langAttr == null ? null : model.getCellValue(langAttr, row));
             names[i] = text(nameAttr == null ? null : model.getCellValue(nameAttr, row));
             descrs[i] = text(descrAttr == null ? null : model.getCellValue(descrAttr, row));
-            if (keys != null) {
+            if (idKeys != null) {
                 StringBuilder key = new StringBuilder();
                 boolean hasValue = false;
                 for (int j = 0; j < keyAttrs.size(); j++) {
@@ -361,9 +375,13 @@ public class TranslateByLangAction extends Action {
                         key.append(value);
                     }
                 }
-                keys[i] = hasValue ? key.toString() : null;
+                idKeys[i] = hasValue ? key.toString() : null;
+            }
+            if (leftKeys != null) {
+                leftKeys[i] = text(model.getCellValue(leftAttr, row));
             }
         }
+        String[] keys = LangPlan.chooseKeys(langs, idKeys, leftKeys);
         int[] selection = LangPlan.indexesOf(rows, selectedRows);
         return LangPlan.plan(langs, names, descrs, selection, keys);
     }
