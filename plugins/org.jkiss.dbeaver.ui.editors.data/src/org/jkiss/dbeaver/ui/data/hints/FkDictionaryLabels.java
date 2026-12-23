@@ -34,6 +34,7 @@ import org.jkiss.utils.CommonUtils;
 
 import org.jkiss.dbeaver.model.virtual.DBVUtils;
 
+import java.lang.ref.WeakReference;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -56,7 +57,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *     <li>dbeaver-mm K44: {@link #getLabel} never queries; a value missing from the cache is loaded
  *     by one background job together with the others and the grids are redrawn.</li>
  * </ul>
- * Caches are keyed by binding in weak maps, so they go away with the result set they belong to.
+ * dbeaver-mm K167: caches are keyed by the table column object ({@link DBSEntityAttribute}) in weak
+ * maps, so they go away with the table metadata. Bindings are equal for same-named tables of different
+ * connections or schemas, so as keys they mixed up the labels of those tables.
  */
 public final class FkDictionaryLabels {
 
@@ -64,29 +67,30 @@ public final class FkDictionaryLabels {
 
     private static final int PREFETCH_CHUNK = 100;
 
-    private static final Map<DBDAttributeBinding, DBSEntityAssociation> ASSOCIATIONS =
+    // dbeaver-mm K167: keyed by table column, association held weakly (the column keeps it alive)
+    private static final Map<DBSEntityAttribute, WeakReference<DBSEntityAssociation>> ASSOCIATIONS =
         Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<DBDAttributeBinding, Map<Object, String>> LABELS =
+    private static final Map<DBSEntityAttribute, Map<Object, String>> LABELS =
         Collections.synchronizedMap(new WeakHashMap<>());
     // dbeaver-mm K44: "looked up, has no label" (orphan FK value, NULL description); compared by identity
     private static final String MISSING = new String("");
-    private static final Set<DBDAttributeBinding> NOT_FK =
+    private static final Set<DBSEntityAttribute> NOT_FK =
         Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Map<DBDAttributeBinding, Boolean> EXTERNAL =
+    private static final Map<DBSEntityAttribute, Boolean> EXTERNAL =
         Collections.synchronizedMap(new WeakHashMap<>());
     // Values asked for while painting that were not prefetched, loaded by LOADER; guarded by itself
-    private static final Map<DBDAttributeBinding, Set<Object>> PENDING = new WeakHashMap<>();
+    private static final Map<DBSEntityAttribute, Set<Object>> PENDING = new WeakHashMap<>();
     // Grids to redraw when LOADER brings labels
     private static final Set<Control> REDRAW =
         Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Job LOADER = Job.create("FK dictionary labels", progress -> {
-        Map<DBDAttributeBinding, Set<Object>> work;
+        Map<DBSEntityAttribute, Set<Object>> work;
         synchronized (PENDING) {
             work = new HashMap<>(PENDING);
             PENDING.clear();
         }
         DBRProgressMonitor monitor = new DefaultProgressMonitor(progress);
-        work.forEach((attr, values) -> prefetch(monitor, attr, values));
+        work.forEach((column, values) -> prefetch(monitor, column, values));
         List<Control> grids;
         synchronized (REDRAW) {
             grids = new ArrayList<>(REDRAW);
@@ -110,36 +114,47 @@ public final class FkDictionaryLabels {
         if (attr == null) {
             return null;
         }
-        DBSEntityAssociation cached = ASSOCIATIONS.get(attr);
-        if (cached != null || NOT_FK.contains(attr)) {
-            return cached;
+        DBSEntityAttribute column = attr.getEntityAttribute();
+        return column == null ? null : getAssociation(column);
+    }
+
+    // dbeaver-mm K167: cache is keyed by the table column, not by the binding
+    @Nullable
+    private static DBSEntityAssociation getAssociation(@NotNull DBSEntityAttribute column) {
+        WeakReference<DBSEntityAssociation> cachedRef = ASSOCIATIONS.get(column);
+        if (cachedRef != null) {
+            DBSEntityAssociation cached = cachedRef.get();
+            if (cached != null) {
+                return cached;
+            }
+            ASSOCIATIONS.remove(column);
+        }
+        if (NOT_FK.contains(column)) {
+            return null;
         }
         DBSEntityAssociation result = null;
         boolean known = false;
         try {
-            DBSEntityAttribute tableColumn = attr.getEntityAttribute();
-            if (tableColumn != null) {
-                for (DBSEntityReferrer ref : DBUtils.getAttributeReferrers(new VoidProgressMonitor(), tableColumn, true)) {
-                    if (ref instanceof DBSEntityAssociation association) {
-                        DBSEntityConstraint refConstraint = association.getReferencedConstraint();
-                        if (refConstraint != null && refConstraint.getParentObject() instanceof DBSDictionary) {
-                            result = association;
-                            // K1: resolving a virtual FK walks the navigator, so do it once here, not per cell
-                            EXTERNAL.put(attr, attr.getDataSource() != null && refConstraint.getDataSource() != null
-                                && refConstraint.getDataSource().getContainer() != attr.getDataSource().getContainer());
-                            break;
-                        }
+            for (DBSEntityReferrer ref : DBUtils.getAttributeReferrers(new VoidProgressMonitor(), column, true)) {
+                if (ref instanceof DBSEntityAssociation association) {
+                    DBSEntityConstraint refConstraint = association.getReferencedConstraint();
+                    if (refConstraint != null && refConstraint.getParentObject() instanceof DBSDictionary) {
+                        result = association;
+                        // K1: resolving a virtual FK walks the navigator, so do it once here, not per cell
+                        EXTERNAL.put(column, column.getDataSource() != null && refConstraint.getDataSource() != null
+                            && refConstraint.getDataSource().getContainer() != column.getDataSource().getContainer());
+                        break;
                     }
                 }
-                known = true;
             }
+            known = true;
         } catch (Throwable e) {
             log.debug("FK dictionary association lookup failed", e);
         }
         if (result != null) {
-            ASSOCIATIONS.put(attr, result);
+            ASSOCIATIONS.put(column, new WeakReference<>(result));
         } else if (known) {
-            NOT_FK.add(attr);
+            NOT_FK.add(column);
         }
         return result;
     }
@@ -149,7 +164,16 @@ public final class FkDictionaryLabels {
      * (only possible with a virtual FK; physical FKs never leave their database).
      */
     public static boolean isExternal(@Nullable DBDAttributeBinding attr) {
-        return getAssociation(attr) != null && Boolean.TRUE.equals(EXTERNAL.get(attr));
+        if (attr == null) {
+            return false;
+        }
+        DBSEntityAttribute column = attr.getEntityAttribute();
+        return column != null && isExternal(column);
+    }
+
+    // dbeaver-mm K167: column-keyed lookup
+    private static boolean isExternal(@NotNull DBSEntityAttribute column) {
+        return getAssociation(column) != null && Boolean.TRUE.equals(EXTERNAL.get(column));
     }
 
     /**
@@ -300,21 +324,31 @@ public final class FkDictionaryLabels {
      */
     @Nullable
     public static String getLabel(@Nullable DBDAttributeBinding attr, @Nullable Object value) {
-        if (attr == null || DBUtils.isNullValue(value)) {
+        if (attr == null) {
             return null;
         }
-        DBSEntityAssociation association = getAssociation(attr);
+        DBSEntityAttribute column = attr.getEntityAttribute();
+        return column == null ? null : getLabel(column, value);
+    }
+
+    // dbeaver-mm K167: column-keyed label cache
+    @Nullable
+    private static String getLabel(@NotNull DBSEntityAttribute column, @Nullable Object value) {
+        if (DBUtils.isNullValue(value)) {
+            return null;
+        }
+        DBSEntityAssociation association = getAssociation(column);
         if (association == null) {
             return null;
         }
-        String cached = LABELS.computeIfAbsent(attr, a -> new ConcurrentHashMap<>()).get(keyOf(value));
+        String cached = LABELS.computeIfAbsent(column, a -> new ConcurrentHashMap<>()).get(keyOf(value));
         if (cached != null) {
             return cached == MISSING ? null : cached;
         }
         // Not prefetched (e.g. a value edited in the grid). This runs while the grid paints, so no
         // query here: queue it, LOADER fetches all queued values together and redraws the grids.
         synchronized (PENDING) {
-            PENDING.computeIfAbsent(attr, a -> new LinkedHashSet<>()).add(value);
+            PENDING.computeIfAbsent(column, a -> new LinkedHashSet<>()).add(value);
         }
         LOADER.schedule(100);
         return null;
@@ -335,11 +369,23 @@ public final class FkDictionaryLabels {
         @NotNull DBDAttributeBinding attr,
         @NotNull Collection<Object> values
     ) {
-        DBSEntityAssociation association = getAssociation(attr);
+        DBSEntityAttribute column = attr.getEntityAttribute();
+        if (column != null) {
+            prefetch(monitor, column, values);
+        }
+    }
+
+    // dbeaver-mm K167: column-keyed prefetch (called by LOADER and the public binding overload)
+    private static void prefetch(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBSEntityAttribute column,
+        @NotNull Collection<Object> values
+    ) {
+        DBSEntityAssociation association = getAssociation(column);
         if (association == null || values.isEmpty()) {
             return;
         }
-        Map<Object, String> columnLabels = LABELS.computeIfAbsent(attr, a -> new ConcurrentHashMap<>());
+        Map<Object, String> columnLabels = LABELS.computeIfAbsent(column, a -> new ConcurrentHashMap<>());
         List<Object[]> missing = new ArrayList<>();
         Set<Object> seen = new HashSet<>();
         for (Object value : values) {
@@ -351,7 +397,7 @@ public final class FkDictionaryLabels {
             return;
         }
         try {
-            DBSEntityAttribute refColumn = DBUtils.getReferenceAttribute(monitor, association, attr.getEntityAttribute(), false);
+            DBSEntityAttribute refColumn = DBUtils.getReferenceAttribute(monitor, association, column, false);
             DBSEntityConstraint refConstraint = association.getReferencedConstraint();
             if (refColumn == null || refConstraint == null || !(refConstraint.getParentObject() instanceof DBSDictionary dictionary)) {
                 markMissing(monitor, columnLabels, missing);
@@ -398,6 +444,23 @@ public final class FkDictionaryLabels {
             }
         }
         return value;
+    }
+
+    /**
+     * dbeaver-mm K167: forgets the cached entries of these columns' bindings, leaving other result
+     * set tabs (and other columns) untouched.
+     */
+    public static void forget(@NotNull Collection<DBDAttributeBinding> attributes) {
+        for (DBDAttributeBinding attr : attributes) {
+            DBSEntityAttribute column = attr == null ? null : attr.getEntityAttribute();
+            if (column == null) {
+                continue;
+            }
+            ASSOCIATIONS.remove(column);
+            LABELS.remove(column);
+            NOT_FK.remove(column);
+            EXTERNAL.remove(column);
+        }
     }
 
     /**

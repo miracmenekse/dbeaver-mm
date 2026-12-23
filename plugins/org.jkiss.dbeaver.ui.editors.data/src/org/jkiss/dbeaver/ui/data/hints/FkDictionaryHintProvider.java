@@ -136,7 +136,8 @@ public class FkDictionaryHintProvider implements DBDCellHintProvider {
         boolean cleanupCache
     ) {
         if (cleanupCache) {
-            FkDictionaryLabels.invalidateLabels();
+            // dbeaver-mm K167: yalnız bu sonucun sütunları unutulur; diğer sekmelerin etiketleri kalır
+            FkDictionaryLabels.forget(attributes);
         }
         // dbeaver-mm K69: the pair's target table names, once per connection
         DBDAttributeBinding dataTp = null;
